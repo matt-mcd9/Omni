@@ -3,21 +3,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Omni.Data;
 
 namespace Omni.Pages
-{
+{   
+
     public partial class SettingsPage : UserControl
-    {
+    {   
+        private readonly OmniService _service = new();
+
         // Custom background until the user has picked their own colours
         private static readonly Color DefaultCustomBackground = Color.FromRgb(0x1E, 0x3A, 0x5F);
 
-        // Placeholder: choosing a user does nothing yet. Once the database work is
-        // merged, load the real users here and switch the current user on selection.
-        private static readonly string[] PlaceholderUsers = { "User 1", "User 2" };
-
         // Suppresses Theme_Checked while the page selects a tile itself
         private bool _syncing;
-        // Saving to disk is debounced so dragging a slider doesn't write every tick
+        // Saving to the database is debounced so dragging a slider doesn't write every tick
         private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
         private string CustomThemeValue => ThemeManager.Custom(BackgroundPicker.Color, TextPicker.Color);
@@ -26,8 +26,8 @@ namespace Omni.Pages
         {
             InitializeComponent();
 
-            UserPicker.ItemsSource = PlaceholderUsers;
-            UserPicker.SelectedIndex = 0;
+            string? username = _service.GetUser(OmniService.CurrentUserId)?.Username;
+            CurrentUserText.Text = username is null ? "" : $"Signed in as {username}";
 
             _saveTimer.Tick += (_, _) => FlushSave();
             // Flush a pending save when leaving the page
@@ -93,6 +93,15 @@ namespace Omni.Pages
             ContrastWarning.Visibility = ThemeManager.IsReadable(background, text)
                 ? Visibility.Collapsed
                 : Visibility.Visible;
+        }
+        
+        // Back to the start-up page to pick or add a user
+        private void SwitchUser_Click(object sender, RoutedEventArgs e)
+        {
+            // Finish saving a custom colour change for this user first
+            if (_saveTimer.IsEnabled) FlushSave();
+
+            ((App)Application.Current).SwitchUser();
         }
     }
 }

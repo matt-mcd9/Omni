@@ -1,19 +1,48 @@
 using Microsoft.Win32;
+using Omni.Data;
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Omni.Pages
 {
+    
     public partial class GamesPage : UserControl
     {
         String[] exeFileTypes;
         List<String> hasGameExe = new List<String>();
         String[] fileTypes;
+        private readonly OmniService _service = new();
+
+        public class GameDisplayItem {
+            public string Name { get; set; } = "";
+            public ImageSource? Icon { get; set; }
+        }
+
         public GamesPage()
         {
             InitializeComponent();
+            ShowSavedGames();
+        }
+
+        // Lists every game saved for the current user, skipping files that were moved or deleted.
+        // hasGameExe is rebuilt alongside so the list index still finds the path to launch.
+        private void ShowSavedGames() {
+            hasGameExe.Clear();
+            listGames.Items.Clear();
+
+            foreach (string path in _service.GetGamePaths(OmniService.CurrentUserId).Where(File.Exists)) {
+                hasGameExe.Add(path);
+                listGames.Items.Add(new GameDisplayItem {
+                    Name = Path.GetFileNameWithoutExtension(path),
+                    Icon = getFileIcon(path)
+                });
+            }
         }
 
         private void launchGame_MouseDoubleClick(object sender, MouseButtonEventArgs e) {
@@ -25,6 +54,8 @@ namespace Omni.Pages
             };
 
             Process.Start(launchInfo);
+            // For Recently opened on Home
+            _service.RecordLaunchByPath(OmniService.CurrentUserId, "Game", hasGameExe[indexSelectedGame]);
 
         }
 
@@ -46,12 +77,18 @@ namespace Omni.Pages
                     Debug.WriteLine(file);
                     hasGameExe.Add(file);
                     String results = System.IO.Path.GetFileNameWithoutExtension(file);
-                    listGames.Items.Add(results);
+                    listGames.Items.Add(new GameDisplayItem {
+                        Name = results,
+                        Icon = getFileIcon(file)
+                    });
 
                 }
                 scanExeFiles(folderName);
             }
-        
+            _service.SaveScannedGames(OmniService.CurrentUserId, hasGameExe);
+            // Shows the new games together with the ones saved before (and restores the list if the dialog was cancelled)
+            ShowSavedGames();
+
         
         }
 
@@ -64,7 +101,10 @@ namespace Omni.Pages
                 foreach (String file in fileTypes) {
                     hasGameExe.Add(file);
                     String results = Path.GetFileNameWithoutExtension(file);
-                    listGames.Items.Add(results);
+                    listGames.Items.Add(new GameDisplayItem {
+                        Name = results,
+                        Icon = getFileIcon(file)
+                    });
                 }
 
                 if (depth < maxDepth) {
@@ -81,7 +121,23 @@ namespace Omni.Pages
 
         }
 
+        private ImageSource? getFileIcon(string filePath) {
+            using System.Drawing.Icon? icon =
+                System.Drawing.Icon.ExtractAssociatedIcon(filePath);
 
+            if (icon == null)
+                return null;
+
+            ImageSource image = Imaging.CreateBitmapSourceFromHIcon(
+                icon.Handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions()
+            );
+
+            image.Freeze();
+
+            return image;
+        }
 
     }
 }
